@@ -13,6 +13,14 @@ jobs:
         ports:
           - 5432:5432
         options: --health-cmd "pg_isready -U crm" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CRM_TEST_POSTGRES: '1'
+      PGHOST: localhost
+      PGPORT: '5432'
+      PGDATABASE: crm
+      PGUSER: crm
+      PGPASSWORD: ci-only-password
+      PGSSLMODE: disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
