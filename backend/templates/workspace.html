@@ -1,0 +1,1401 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CRM Studio AI</title>
+  <style>
+    :root { font-family: Inter, system-ui, sans-serif; color: #162333; background: #f5f7fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { background: #12243c; color: white; padding: 18px 28px; display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+    header strong { font-size: 20px; margin-right: auto; }
+    main { max-width: 1200px; margin: auto; padding: 28px; }
+    button, input, select { font: inherit; }
+    button { background: #2367d1; color: white; border: 0; border-radius: 8px; padding: 10px 15px; cursor: pointer; }
+    button.secondary { background: #e7edf5; color: #19314f; }
+    button:disabled { opacity: .5; cursor: default; }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid #f2a900; outline-offset: 2px; }
+    input, select, textarea { border: 1px solid #c7d1dc; border-radius: 8px; padding: 9px 11px; min-width: 150px; }
+    nav { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 22px; }
+    nav button { background: white; color: #30435a; border: 1px solid #dce3ea; }
+    nav button.active { background: #2367d1; color: white; }
+    .card { background: white; border: 1px solid #e0e6ed; border-radius: 12px; padding: 20px; margin-bottom: 18px; box-shadow: 0 2px 8px #10243a0a; }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+    .field { display: grid; gap: 5px; margin-bottom: 12px; }
+    .field label { font-size: 13px; font-weight: 600; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(190px,1fr)); gap: 14px; }
+    .metric { border: 1px solid #e0e6ed; border-radius: 10px; padding: 16px; background: #fafcfe; }
+    .metric b { display: block; font-size: 26px; margin-top: 8px; }
+    .table-wrap { overflow-x: auto; }
+    .list-tools { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; margin-bottom: 12px; }
+    .list-tools .field { margin-bottom: 0; }
+    .detail-list { display: grid; grid-template-columns: minmax(120px, 180px) 1fr; gap: 8px 14px; }
+    .detail-list dt { font-weight: 600; }
+    .detail-list dd { margin: 0; overflow-wrap: anywhere; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: left; padding: 11px; border-bottom: 1px solid #edf0f3; white-space: nowrap; }
+    th { font-size: 12px; text-transform: uppercase; color: #6a7788; }
+    #notice { min-height: 24px; color: #ad331f; }
+    h1 { font-size: 26px; margin: 0 0 18px; }
+    h2 { font-size: 18px; margin-top: 0; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>CRM Studio AI</strong>
+    <span id="tenant-label"></span>
+    <button id="sign-out" class="secondary" hidden>Sign out</button>
+  </header>
+  <main>
+    <section id="login-panel" class="card">
+      <h1>Sign in</h1>
+      <p>Use your CRM account to open a workspace.</p>
+      <form id="login-form" class="row">
+        <input name="username" autocomplete="username" placeholder="Username" required>
+        <input name="password" type="password" autocomplete="current-password" placeholder="Password" required>
+        <button>Sign in</button>
+      </form>
+    </section>
+    <section id="invite-panel" class="card" hidden>
+      <h1>Join a workspace</h1>
+      <p>Choose a username and password for a new account. If you already have a CRM account for this email, use its username and current password.</p>
+      <form id="invite-form" class="grid">
+        <div class="field"><label for="invite-username">Username</label><input id="invite-username" name="username" autocomplete="username" required maxlength="150"></div>
+        <div class="field"><label for="invite-password">Password</label><input id="invite-password" name="password" type="password" autocomplete="new-password" required></div>
+        <div class="row"><button>Join workspace</button><button id="invite-cancel" class="secondary" type="button">Back to sign in</button></div>
+      </form>
+    </section>
+    <section id="app-panel" hidden>
+      <div class="row" style="margin-bottom:20px">
+        <label for="tenant-select">Workspace</label>
+        <select id="tenant-select"></select>
+      </div>
+      <nav id="navigation"></nav>
+      <div id="content"></div>
+    </section>
+    <p id="notice" role="alert"></p>
+  </main>
+  <script>
+    const schemas = {
+      accounts: { title: "Accounts", fields: [["name", "Name", "text", true], ["website", "Website", "url"], ["custom_data", "Custom fields (JSON)", "json"]] },
+      contacts: { title: "Contacts", fields: [["first_name", "First name", "text", true], ["last_name", "Last name", "text", true], ["email", "Email", "email"], ["phone", "Phone", "tel"], ["account", "Account", "relation"], ["custom_data", "Custom fields (JSON)", "json"]] },
+      leads: { title: "Leads", fields: [["first_name", "First name", "text", true], ["last_name", "Last name", "text", true], ["company", "Company", "text"], ["email", "Email", "email"], ["phone", "Phone", "tel"], ["status", "Status", "select", false, ["new", "contacted", "qualified", "disqualified"]], ["custom_data", "Custom fields (JSON)", "json"]] },
+      opportunities: { title: "Opportunities", fields: [["name", "Name", "text", true], ["account", "Account", "relation", true], ["stage", "Stage", "select", false, ["qualification", "proposal", "negotiation", "won", "lost"]], ["amount", "Amount", "number"], ["currency", "Currency", "text"], ["expected_close_date", "Expected close", "date"]] },
+      tasks: { title: "Tasks", fields: [["title", "Title", "text", true], ["status", "Status", "select", false, ["open", "done"]], ["due_at", "Due at", "datetime-local"], ["contact", "Contact", "relation"], ["lead", "Lead", "relation"], ["opportunity", "Opportunity", "relation"]] },
+      cases: { title: "Cases", fields: [["subject", "Subject", "text", true], ["description", "Description", "text"], ["contact", "Contact", "relation"], ["status", "Status", "select", false, ["new", "in_progress", "waiting", "resolved", "closed"]], ["priority", "Priority", "select", false, ["low", "normal", "high", "urgent"]]] },
+      products: { title: "Products", fields: [["name", "Name", "text", true], ["sku", "SKU", "text", true], ["description", "Description", "text"], ["unit_price", "Unit price", "number", true], ["currency", "Currency", "text"], ["active", "Active", "select", false, ["true", "false"]]] },
+      campaigns: { title: "Campaigns", fields: [["name", "Name", "text", true], ["description", "Description", "text"], ["status", "Status", "select", false, ["draft", "active", "archived"]]] },
+      activities: { title: "Activities", fields: [["kind", "Type", "select", true, ["note", "call", "meeting", "email"]], ["summary", "Summary", "text", true], ["occurred_at", "When", "datetime-local", true], ["contact", "Contact", "relation"], ["lead", "Lead", "relation"], ["opportunity", "Opportunity", "relation"]] }
+    };
+    const relationResources = { account: "accounts", contact: "contacts", lead: "leads", opportunity: "opportunities" };
+    function recordName(resource, record) {
+      if (resource === "contacts" || resource === "leads") return [record.first_name, record.last_name].filter(Boolean).join(" ") || record.email || record.id;
+      return record.name || record.title || record.subject || record.summary || record.id;
+    }
+    let authorization = "";
+    let tenantId = "";
+    let section = "ai";
+    let editingId = "";
+    const listStates = new Map();
+    const notice = document.getElementById("notice");
+    const content = document.getElementById("content");
+
+    function showEntryPanel() {
+      const token = new URLSearchParams(location.hash.slice(1)).get("invite");
+      document.getElementById("invite-panel").hidden = !token;
+      document.getElementById("login-panel").hidden = Boolean(token);
+    }
+    showEntryPanel();
+    window.addEventListener("hashchange", showEntryPanel);
+
+    async function api(path, options = {}) {
+      const response = await fetch(path, {
+        ...options,
+        headers: { Authorization: authorization, ...(options.body ? { "Content-Type": "application/json" } : {}) },
+        cache: "no-store"
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data));
+      return data;
+    }
+    function base() { return "/api/tenants/" + tenantId + "/"; }
+    function showError(error) { notice.style.color = "#ad331f"; notice.textContent = error.message || String(error); }
+    function clearError() { notice.textContent = ""; }
+    function element(tag, textValue) {
+      const node = document.createElement(tag);
+      if (textValue !== undefined) node.textContent = textValue;
+      return node;
+    }
+
+    document.getElementById("invite-cancel").addEventListener("click", () => {
+      history.replaceState(null, "", location.pathname + location.search);
+      showEntryPanel();
+      clearError();
+    });
+    document.getElementById("invite-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      const token = new URLSearchParams(location.hash.slice(1)).get("invite");
+      if (!token) { showError(new Error("The invitation link is missing.")); return; }
+      const form = event.currentTarget;
+      const values = new FormData(form);
+      try {
+        await api("/api/invitations/accept/", {
+          method: "POST",
+          body: JSON.stringify({ token, username: values.get("username"), password: values.get("password") })
+        });
+        history.replaceState(null, "", location.pathname + location.search);
+        form.reset();
+        showEntryPanel();
+        notice.style.color = "#136b43";
+        notice.textContent = "Workspace joined. Sign in with your account.";
+      } catch (error) { showError(error); }
+    });
+
+    document.getElementById("login-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      const loginForm = event.currentTarget;
+      const form = new FormData(loginForm);
+      authorization = "Basic " + btoa(unescape(encodeURIComponent(form.get("username") + ":" + form.get("password"))));
+      try {
+        const session = await api("/api/auth/session/", { method: "POST" });
+        authorization = "Session " + session.token;
+        const tenants = await api("/api/me/tenants/");
+        if (!tenants.length) throw new Error("Your account has no workspace membership.");
+        const selector = document.getElementById("tenant-select");
+        selector.replaceChildren();
+        for (const tenant of tenants) {
+          const option = element("option", tenant.name + " (" + tenant.role + ")");
+          option.value = tenant.id;
+          option.dataset.role = tenant.role;
+          selector.append(option);
+        }
+        tenantId = tenants[0].id;
+        document.getElementById("login-panel").hidden = true;
+        document.getElementById("app-panel").hidden = false;
+        document.getElementById("sign-out").hidden = false;
+        loginForm.reset();
+        await render();
+      } catch (error) {
+        if (authorization.startsWith("Session ")) {
+          fetch("/api/auth/session/", {
+            method: "DELETE", headers: { Authorization: authorization }, cache: "no-store"
+          }).catch(() => {});
+        }
+        authorization = "";
+        showError(error);
+      }
+    });
+    document.getElementById("tenant-select").addEventListener("change", async event => {
+      tenantId = event.target.value;
+      editingId = "";
+      await render();
+    });
+    document.getElementById("sign-out").addEventListener("click", () => {
+      const previousAuthorization = authorization;
+      if (previousAuthorization.startsWith("Session ")) {
+        fetch("/api/auth/session/", {
+          method: "DELETE", headers: { Authorization: previousAuthorization }, cache: "no-store"
+        }).catch(() => {});
+      }
+      authorization = "";
+      tenantId = "";
+      editingId = "";
+      content.replaceChildren();
+      document.getElementById("login-panel").hidden = false;
+      document.getElementById("app-panel").hidden = true;
+      document.getElementById("sign-out").hidden = true;
+      document.getElementById("tenant-label").textContent = "";
+      clearError();
+    });
+
+    async function render() {
+      clearError();
+      const nav = document.getElementById("navigation");
+      nav.replaceChildren();
+      for (const key of ["ai", "dashboard", ...Object.keys(schemas), "quotes", "invoices", "settings"]) {
+        const button = element("button", key === "dashboard" ? "Overview" : key === "ai" ? "AI assistant" : key === "settings" ? "Settings" : key === "quotes" ? "Quotes" : key === "invoices" ? "Invoices" : schemas[key].title);
+        button.className = key === section ? "active" : "";
+        button.addEventListener("click", async () => { section = key; editingId = ""; await render(); });
+        nav.append(button);
+      }
+      document.getElementById("tenant-label").textContent = document.getElementById("tenant-select").selectedOptions[0]?.textContent || "";
+      const heading = section === "dashboard" ? "Sales overview" : section === "ai" ? "AI assistant"
+        : section === "settings" ? "Workspace settings" : section === "invoices" ? "Invoice drafts"
+        : section === "quotes" ? "Quotes" : schemas[section].title;
+      const loading = element("p", "Loading " + heading.toLowerCase() + "…");
+      loading.setAttribute("role", "status");
+      content.replaceChildren(element("h1", heading), loading);
+      try {
+        if (section === "dashboard") await renderDashboard();
+        else if (section === "ai") await renderAI();
+        else if (section === "settings") await renderSettings();
+        else if (section === "quotes") await renderQuotes();
+        else if (section === "invoices") await renderInvoices();
+        else await renderRecords();
+      } catch (error) { showError(error); }
+      finally { loading.remove(); }
+    }
+
+    async function renderAI() {
+      content.replaceChildren(element("h1", "AI assistant"));
+      const card = element("div");
+      card.className = "card";
+      card.append(element("p", "Ask about follow-ups for your leads. Review proposed tasks before applying them."));
+      const form = element("form");
+      const prompt = element("textarea");
+      prompt.rows = 4;
+      prompt.style.width = "100%";
+      prompt.placeholder = "Find leads that need follow-up and suggest tasks";
+      prompt.required = true;
+      const submit = element("button", "Create plan");
+      form.append(prompt, submit);
+      const result = element("div");
+      result.style.marginTop = "18px";
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        submit.disabled = true;
+        result.replaceChildren(element("p", "Preparing plan with the local AI model..."));
+        try {
+          const proposal = await api(base() + "ai/plan/", {
+            method: "POST",
+            body: JSON.stringify({ prompt: prompt.value })
+          });
+          result.replaceChildren(element("p", proposal.answer));
+          for (const action of proposal.actions) {
+            result.append(element("p", action.title + " · Lead " + action.lead_id));
+          }
+          if (proposal.actions.length) {
+            const approve = element("button", "Approve and create " + proposal.actions.length + " tasks");
+            approve.type = "button";
+            approve.addEventListener("click", async () => {
+              approve.disabled = true;
+              try {
+                const applied = await api(
+                  base() + "ai/proposals/" + proposal.proposal_id + "/apply/",
+                  { method: "POST", body: JSON.stringify({}) }
+                );
+                result.append(element("p", applied.task_ids.length + " tasks created."));
+              } catch (error) {
+                approve.disabled = false;
+                showError(error);
+              }
+            });
+            result.append(approve);
+          }
+          clearError();
+        } catch (error) {
+          result.replaceChildren();
+          showError(error);
+        } finally {
+          submit.disabled = false;
+        }
+      });
+      card.append(form, result);
+      content.append(card);
+      const briefingCard = element("div");
+      briefingCard.className = "card";
+      briefingCard.append(element("h2", "Ask about your workspace"));
+      const briefingForm = element("form");
+      const question = element("textarea");
+      question.rows = 3;
+      question.style.width = "100%";
+      question.placeholder = "What needs attention in sales and support?";
+      question.required = true;
+      const briefingButton = element("button", "Generate briefing");
+      briefingForm.append(question, briefingButton);
+      const briefingResult = element("div");
+      briefingForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        briefingButton.disabled = true;
+        briefingResult.replaceChildren(element("p", "Preparing briefing with the local AI model..."));
+        try {
+          const briefing = await api(base() + "ai/briefing/", {
+            method: "POST",
+            body: JSON.stringify({ question: question.value })
+          });
+          briefingResult.replaceChildren(element("p", briefing.answer));
+          for (const highlight of briefing.highlights) {
+            briefingResult.append(element("p", highlight));
+          }
+          clearError();
+        } catch (error) {
+          briefingResult.replaceChildren();
+          showError(error);
+        } finally {
+          briefingButton.disabled = false;
+        }
+      });
+      briefingCard.append(briefingForm, briefingResult);
+      content.append(briefingCard);
+    }
+    async function renderDashboard() {
+      const data = await api(base() + "dashboard/");
+      content.replaceChildren(element("h1", "Sales overview"));
+      const grid = element("div");
+      grid.className = "grid";
+      for (const [label, value] of [["Accounts", data.accounts], ["Contacts", data.contacts], ["Active leads", data.active_leads], ["Open tasks", data.open_tasks]]) {
+        const card = element("div", label);
+        card.className = "metric";
+        card.append(element("b", value));
+        grid.append(card);
+      }
+      content.append(grid);
+      const revenue = element("div");
+      revenue.className = "card";
+      revenue.style.marginTop = "18px";
+      revenue.append(element("h2", "Won revenue"));
+      revenue.append(element("p", data.won_revenue.map(row => row.currency + " " + (row.amount || "0")).join(", ") || "No won opportunities yet"));
+      content.append(revenue);
+    }
+
+    async function renderSettings() {
+      const settings = await api(base() + "settings/");
+      const isAdmin = document.getElementById("tenant-select").selectedOptions[0]?.dataset.role === "admin";
+      content.replaceChildren(element("h1", "Workspace settings"));
+      const card = element("div");
+      card.className = "card";
+      const form = element("form");
+      for (const [key, label, type] of [["name", "Workspace name", "text"], ["brand_color", "Brand color", "color"]]) {
+        const wrapper = element("div");
+        wrapper.className = "field";
+        const fieldLabel = element("label", label);
+        const input = element("input");
+        input.name = key;
+        input.id = "setting-" + key;
+        input.type = type;
+        input.value = settings[key];
+        input.disabled = !isAdmin;
+        fieldLabel.htmlFor = input.id;
+        wrapper.append(fieldLabel, input);
+        form.append(wrapper);
+      }
+      if (isAdmin) form.append(element("button", "Save settings"));
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        try {
+          const updated = await api(base() + "settings/", {
+            method: "PATCH",
+            body: JSON.stringify(Object.fromEntries(new FormData(form)))
+          });
+          document.querySelector("header").style.background = updated.brand_color;
+          clearError();
+        } catch (error) { showError(error); }
+      });
+      card.append(form);
+      content.append(card);
+      const passwordCard = element("div");
+      passwordCard.className = "card";
+      passwordCard.append(element("h2", "Change password"));
+      const passwordForm = element("form");
+      passwordForm.className = "grid";
+      const passwordInputs = {};
+      for (const [key, label, autocomplete] of [
+        ["current_password", "Current password", "current-password"],
+        ["new_password", "New password (at least 12 characters)", "new-password"],
+        ["confirm_password", "Confirm new password", "new-password"]
+      ]) {
+        const wrapper = element("div");
+        wrapper.className = "field";
+        const fieldLabel = element("label", label);
+        const input = element("input");
+        input.type = "password";
+        input.id = "password-" + key;
+        input.autocomplete = autocomplete;
+        input.required = true;
+        if (key === "new_password") input.minLength = 12;
+        fieldLabel.htmlFor = input.id;
+        wrapper.append(fieldLabel, input);
+        passwordForm.append(wrapper);
+        passwordInputs[key] = input;
+      }
+      passwordForm.append(element("button", "Change password"));
+      passwordForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (passwordInputs.new_password.value !== passwordInputs.confirm_password.value) {
+          showError(new Error("New passwords do not match."));
+          return;
+        }
+        try {
+          await api("/api/auth/password/change/", {
+            method: "POST",
+            body: JSON.stringify({
+              current_password: passwordInputs.current_password.value,
+              new_password: passwordInputs.new_password.value
+            })
+          });
+          document.getElementById("sign-out").click();
+          notice.style.color = "#136b43";
+          notice.textContent = "Password changed. Sign in again.";
+        } catch (error) { showError(error); }
+      });
+      passwordCard.append(passwordForm);
+      content.append(passwordCard);
+      if (!isAdmin) return;
+      let members;
+      try { members = await api(base() + "members/"); }
+      catch (error) {
+        if (error.message.includes("Administrator access required")) return;
+        throw error;
+      }
+      const membersCard = element("div");
+      membersCard.className = "card";
+      membersCard.append(element("h2", "Workspace members"));
+      const addMember = element("form");
+      addMember.className = "row";
+      const username = element("input");
+      username.placeholder = "Existing username";
+      username.required = true;
+      addMember.append(username, element("button", "Add member"));
+      addMember.addEventListener("submit", async event => {
+        event.preventDefault();
+        try {
+          await api(base() + "members/", {
+            method: "POST",
+            body: JSON.stringify({ username: username.value })
+          });
+          await render();
+        } catch (error) { showError(error); }
+      });
+      membersCard.append(addMember);
+      for (const member of members) {
+        const row = element("div");
+        row.className = "row";
+        row.style.marginTop = "12px";
+        row.append(element("span", member.username + " · " + member.role));
+        const roleButton = element("button", member.role === "admin" ? "Make member" : "Make admin");
+        roleButton.className = "secondary";
+        roleButton.addEventListener("click", async () => {
+          try {
+            await api(base() + "members/" + member.id + "/", {
+              method: "PATCH",
+              body: JSON.stringify({ role: member.role === "admin" ? "member" : "admin" })
+            });
+            await render();
+          } catch (error) { showError(error); }
+        });
+        row.append(roleButton);
+        const revoke = element("button", "Remove");
+        revoke.className = "secondary";
+        revoke.addEventListener("click", async () => {
+          if (!window.confirm("Remove " + member.username + " from this workspace?")) return;
+          try {
+            const response = await fetch(base() + "members/" + member.id + "/", {
+              method: "DELETE",
+              headers: { Authorization: authorization }
+            });
+            if (!response.ok) throw new Error("Could not remove member.");
+            await render();
+          } catch (error) { showError(error); }
+        });
+        row.append(revoke);
+        membersCard.append(row);
+      }
+      content.append(membersCard);
+      const invitationCard = element("div");
+      invitationCard.className = "card";
+      invitationCard.append(element("h2", "Invite a teammate"));
+      invitationCard.append(element("p", "Create a one-time member invitation. Share the link privately; it expires after 48 hours."));
+      const invitationForm = element("form");
+      invitationForm.className = "row";
+      const inviteEmail = element("input");
+      inviteEmail.type = "email";
+      inviteEmail.placeholder = "Teammate email";
+      inviteEmail.setAttribute("aria-label", "Teammate email");
+      inviteEmail.required = true;
+      invitationForm.append(inviteEmail, element("button", "Create invitation"));
+      const invitationResult = element("div");
+      const invitationList = element("div");
+      async function refreshInvitations() {
+        const invitations = await api(base() + "invitations/");
+        invitationList.replaceChildren(element("h2", "Recent invitations"));
+        if (!invitations.length) invitationList.append(element("p", "No invitations yet."));
+        for (const invitation of invitations) {
+          const row = element("div");
+          row.className = "row";
+          row.style.marginTop = "10px";
+          row.append(element("span", invitation.email + " · " + invitation.status));
+          if (invitation.status === "pending") {
+            const revoke = element("button", "Revoke");
+            revoke.className = "secondary";
+            revoke.addEventListener("click", async () => {
+              try {
+                const response = await fetch(base() + "invitations/" + invitation.id + "/", {
+                  method: "DELETE", headers: { Authorization: authorization }, cache: "no-store"
+                });
+                if (!response.ok) throw new Error("Could not revoke invitation.");
+                invitationResult.replaceChildren();
+                await refreshInvitations();
+                clearError();
+              } catch (error) { showError(error); }
+            });
+            row.append(revoke);
+          }
+          invitationList.append(row);
+        }
+      }
+      invitationForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        try {
+          const issued = await api(base() + "invitations/", {
+            method: "POST", body: JSON.stringify({ email: inviteEmail.value })
+          });
+          const link = location.origin + location.pathname + "#invite=" + encodeURIComponent(issued.token);
+          const linkInput = element("input");
+          linkInput.type = "text";
+          linkInput.readOnly = true;
+          linkInput.value = link;
+          linkInput.style.width = "100%";
+          linkInput.setAttribute("aria-label", "One-time invitation link");
+          const copy = element("button", "Copy link");
+          copy.type = "button";
+          copy.className = "secondary";
+          copy.addEventListener("click", async () => {
+            try { await navigator.clipboard.writeText(link); }
+            catch { linkInput.select(); showError(new Error("Copy the selected link manually.")); }
+          });
+          invitationResult.replaceChildren(element("p", "Copy this link now. It will not be shown again."), linkInput, copy);
+          inviteEmail.value = "";
+          await refreshInvitations();
+          clearError();
+        } catch (error) { showError(error); }
+      });
+      invitationCard.append(invitationForm, invitationResult, invitationList);
+      content.append(invitationCard);
+      await refreshInvitations();
+      const definitions = await api(base() + "fields/");
+      const fieldsCard = element("div");
+      fieldsCard.className = "card";
+      fieldsCard.append(element("h2", "Custom fields"));
+      const fieldForm = element("form");
+      fieldForm.className = "row";
+      const resource = element("select");
+      for (const name of ["accounts", "contacts", "leads"]) {
+        const option = element("option", name);
+        option.value = name;
+        resource.append(option);
+      }
+      const key = element("input");
+      key.placeholder = "Key";
+      key.required = true;
+      const label = element("input");
+      label.placeholder = "Label";
+      label.required = true;
+      const dataType = element("select");
+      for (const name of ["text", "number", "boolean", "date"]) {
+        const option = element("option", name);
+        option.value = name;
+        dataType.append(option);
+      }
+      fieldForm.append(resource, key, label, dataType, element("button", "Add field"));
+      fieldForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        try {
+          await api(base() + "fields/", {
+            method: "POST",
+            body: JSON.stringify({
+              resource: resource.value, key: key.value, label: label.value,
+              data_type: dataType.value
+            })
+          });
+          await render();
+        } catch (error) { showError(error); }
+      });
+      fieldsCard.append(fieldForm);
+      for (const definition of definitions) {
+        fieldsCard.append(element(
+          "p",
+          definition.resource + " · " + definition.label + " (" + definition.key + ", " + definition.data_type + ")"
+        ));
+      }
+      content.append(fieldsCard);
+      const rules = await api(base() + "workflow-rules/");
+      const ruleCard = element("div");
+      ruleCard.className = "card";
+      ruleCard.append(element("h2", "Lead follow-up rules"));
+      const ruleForm = element("form");
+      ruleForm.className = "row";
+      const ruleName = element("input");
+      ruleName.placeholder = "Rule name";
+      ruleName.required = true;
+      const taskTitle = element("input");
+      taskTitle.placeholder = "Task title";
+      taskTitle.required = true;
+      ruleForm.append(ruleName, taskTitle, element("button", "Add rule"));
+      ruleForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        try {
+          await api(base() + "workflow-rules/", {
+            method: "POST",
+            body: JSON.stringify({ name: ruleName.value, task_title: taskTitle.value })
+          });
+          await render();
+        } catch (error) { showError(error); }
+      });
+      ruleCard.append(ruleForm);
+      for (const rule of rules) {
+        const row = element("div");
+        row.className = "row";
+        row.style.marginTop = "12px";
+        row.append(element("span", rule.name + " · " + rule.task_title));
+        const toggle = element("button", rule.active ? "Disable" : "Enable");
+        toggle.className = "secondary";
+        toggle.addEventListener("click", async () => {
+          try {
+            await api(base() + "workflow-rules/" + rule.id + "/", {
+              method: "PATCH",
+              body: JSON.stringify({ active: !rule.active })
+            });
+            await render();
+          } catch (error) { showError(error); }
+        });
+        row.append(toggle);
+        ruleCard.append(row);
+      }
+      content.append(ruleCard);
+      const tokens = await api(base() + "integration-tokens/");
+      const tokenCard = element("div");
+      tokenCard.className = "card";
+      tokenCard.append(element("h2", "Integration tokens"));
+      tokenCard.append(element("p", "Create a token for an integration. Copy it when shown because it cannot be viewed again."));
+      const tokenForm = element("form");
+      tokenForm.className = "row";
+      const tokenName = element("input");
+      tokenName.placeholder = "Integration name";
+      tokenName.required = true;
+      const tokenScope = element("select");
+      for (const scope of ["read", "write"]) {
+        const option = element("option", scope);
+        option.value = scope;
+        tokenScope.append(option);
+      }
+      const expiry = element("input");
+      expiry.type = "number";
+      expiry.min = "1";
+      expiry.max = "365";
+      expiry.value = "30";
+      expiry.title = "Expiry in days";
+      const secretOutput = element("code");
+      secretOutput.style.overflowWrap = "anywhere";
+      tokenForm.append(tokenName, tokenScope, expiry, element("button", "Create token"));
+      tokenForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        try {
+          const created = await api(base() + "integration-tokens/", {
+            method: "POST",
+            body: JSON.stringify({
+              name: tokenName.value,
+              scope: tokenScope.value,
+              expires_in_days: Number(expiry.value)
+            })
+          });
+          secretOutput.textContent = created.token;
+          clearError();
+        } catch (error) { showError(error); }
+      });
+      tokenCard.append(tokenForm, secretOutput);
+      for (const token of tokens) {
+        const row = element("div");
+        row.className = "row";
+        row.style.marginTop = "12px";
+        row.append(element("span", token.name + " · " + token.scope + (token.revoked_at ? " · revoked" : "")));
+        if (!token.revoked_at) {
+          const revoke = element("button", "Revoke");
+          revoke.className = "secondary";
+          revoke.addEventListener("click", async () => {
+            try {
+              const response = await fetch(base() + "integration-tokens/" + token.id + "/", {
+                method: "DELETE",
+                headers: { Authorization: authorization }
+              });
+              if (!response.ok) throw new Error("Could not revoke token.");
+              await render();
+            } catch (error) { showError(error); }
+          });
+          row.append(revoke);
+        }
+        tokenCard.append(row);
+      }
+      content.append(tokenCard);
+    }
+    async function renderQuotes() {
+      const [quotes, accounts, products] = await Promise.all([
+        api(base() + "quotes/"), api(base() + "accounts/"), api(base() + "products/")
+      ]);
+      content.replaceChildren(element("h1", "Quotes"));
+      const card = element("div");
+      card.className = "card";
+      card.append(element("h2", "Create quote"));
+      const form = element("form");
+      form.className = "grid";
+      const account = element("select");
+      account.required = true;
+      const accountPrompt = element("option", "Select account");
+      accountPrompt.value = "";
+      account.append(accountPrompt);
+      for (const item of accounts) {
+        const option = element("option", item.name);
+        option.value = item.id;
+        account.append(option);
+      }
+      const product = element("select");
+      product.required = true;
+      const productPrompt = element("option", "Select product");
+      productPrompt.value = "";
+      product.append(productPrompt);
+      for (const item of products.filter(item => item.active)) {
+        const option = element("option", item.name + " · " + item.currency + " " + item.unit_price);
+        option.value = item.id;
+        product.append(option);
+      }
+      const quantity = element("input");
+      quantity.type = "number";
+      quantity.step = "0.01";
+      quantity.min = "0.01";
+      quantity.value = "1";
+      quantity.required = true;
+      form.append(account, product, quantity, element("button", "Create quote"));
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        try {
+          await api(base() + "quotes/", {
+            method: "POST",
+            body: JSON.stringify({
+              account: account.value,
+              lines: [{ product: product.value, quantity: quantity.value }]
+            })
+          });
+          await render();
+        } catch (error) { showError(error); }
+      });
+      card.append(form);
+      content.append(card);
+      const list = element("div");
+      list.className = "card";
+      list.append(element("h2", "Quotes"));
+      for (const quote of quotes) {
+        const row = element("div");
+        row.className = "row";
+        row.style.marginBottom = "12px";
+        row.append(element("span", quote.id.slice(0, 8) + " · " + quote.status + " · " + quote.currency + " " + quote.total));
+        const next = quote.status === "draft" ? "sent" : quote.status === "sent" ? "accepted" : "";
+        if (next) {
+          const button = element("button", "Mark " + next);
+          button.className = "secondary";
+          button.addEventListener("click", async () => {
+            try {
+              await api(base() + "quotes/" + quote.id + "/", {
+                method: "PATCH",
+                body: JSON.stringify({ status: next })
+              });
+              await render();
+            } catch (error) { showError(error); }
+          });
+          row.append(button);
+        }
+        if (quote.status === "accepted") {
+          const invoiceButton = element("button", "Create invoice draft");
+          invoiceButton.className = "secondary";
+          invoiceButton.addEventListener("click", async () => {
+            try {
+              await api(base() + "quotes/" + quote.id + "/invoice/", {
+                method: "POST",
+                body: JSON.stringify({})
+              });
+              section = "invoices";
+              await render();
+            } catch (error) { showError(error); }
+          });
+          row.append(invoiceButton);
+        }        list.append(row);
+      }
+      content.append(list);
+    }
+    async function renderInvoices() {
+      const invoices = await api(base() + "invoices/");
+      content.replaceChildren(element("h1", "Invoice drafts"));
+      const card = element("div");
+      card.className = "card table-wrap";
+      const table = element("table");
+      const heading = element("tr");
+      for (const title of ["Number", "Account", "Currency", "Total", "Created"]) {
+        heading.append(element("th", title));
+      }
+      table.append(heading);
+      for (const invoice of invoices) {
+        const row = element("tr");
+        for (const value of [
+          invoice.number, invoice.account, invoice.currency,
+          invoice.total, invoice.created_at
+        ]) row.append(element("td", value || ""));
+        table.append(row);
+      }
+      card.append(table);
+      content.append(card);
+    }
+    async function renderRecords() {
+      const resource = section;
+      const workspace = tenantId;
+      const requestBase = base();
+      const schema = schemas[resource];
+      const stateKey = workspace + ":" + resource;
+      const saved = listStates.get(stateKey) || { q: "", sort: "newest", state: "", page: 1 };
+      function listUrl() {
+        const params = new URLSearchParams({ page: String(saved.page), page_size: "20", sort: saved.sort });
+        if (saved.q) params.set("q", saved.q);
+        if (saved.state) params.set("state", saved.state);
+        return requestBase + resource + "/?" + params;
+      }
+      const firstPage = await api(listUrl());
+      let records = firstPage.results;
+      let total = firstPage.count;
+      if (saved.page > Math.max(1, Math.ceil(total / 20))) {
+        saved.page = Math.max(1, Math.ceil(total / 20));
+        const lastPage = await api(listUrl());
+        records = lastPage.results;
+        total = lastPage.count;
+      }
+      listStates.set(stateKey, saved);
+      const current = editingId ? await api(requestBase + resource + "/" + editingId + "/") : {};
+      const relationKeys = [...new Set(schema.fields.filter(field => field[2] === "relation").map(field => field[0]))];
+      const lookups = Object.fromEntries(await Promise.all(relationKeys.map(async key => {
+        const relatedResource = relationResources[key];
+        const first = await api(requestBase + relatedResource + "/?page=1&page_size=20&sort=name");
+        const items = first.results;
+        const linkedIds = [...new Set([...records.map(record => record[key]), current[key]].filter(Boolean))];
+        const missing = linkedIds.filter(id => !items.some(item => item.id === id));
+        if (missing.length) {
+          const params = new URLSearchParams({ ids: missing.join(","), page: "1", page_size: "100" });
+          const linked = await api(requestBase + relatedResource + "/?" + params);
+          items.push(...linked.results);
+        }
+        return [key, items];
+      })));
+      async function hydrateLookups(pageRecords) {
+        await Promise.all(relationKeys.map(async key => {
+          const missing = [...new Set(pageRecords.map(record => record[key]).filter(Boolean))]
+            .filter(id => !lookups[key].some(item => item.id === id));
+          if (!missing.length) return;
+          const params = new URLSearchParams({ ids: missing.join(","), page: "1", page_size: "100" });
+          const linked = await api(requestBase + relationResources[key] + "/?" + params);
+          lookups[key].push(...linked.results);
+        }));
+      }
+      if (section !== resource || tenantId !== workspace) return;
+      function displayValue(key, value) {
+        if (value === null || value === undefined || value === "") return "—";
+        if (lookups[key]) {
+          const related = lookups[key].find(item => item.id === value);
+          return related ? recordName(relationResources[key], related) : "Unavailable record";
+        }
+        return typeof value === "object" ? JSON.stringify(value) : String(value);
+      }
+      content.replaceChildren(element("h1", schema.title));
+      const exportButton = element("button", "Export CSV");
+      exportButton.className = "secondary";
+      exportButton.style.marginBottom = "18px";
+      exportButton.addEventListener("click", async () => {
+        try {
+          const response = await fetch(base() + "exports/" + section + "/", {
+            headers: { Authorization: authorization },
+            cache: "no-store"
+          });
+          if (!response.ok) throw new Error("Export failed.");
+          const download = URL.createObjectURL(await response.blob());
+          const link = element("a");
+          link.href = download;
+          link.download = section + ".csv";
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(download), 1000);
+          clearError();
+        } catch (error) { showError(error); }
+      });
+      content.append(exportButton);
+      if (section === "contacts") {
+        const importCard = element("div");
+        importCard.className = "card";
+        importCard.append(element("h2", "Import contacts"));
+        const file = element("input");
+        file.type = "file";
+        file.accept = ".csv,text/csv";
+        let importKey = crypto.randomUUID();
+        file.addEventListener("change", () => { importKey = crypto.randomUUID(); });
+        async function uploadContacts(mode) {
+          if (!file.files.length) { showError(new Error("Choose a CSV file.")); return; }
+          const body = new FormData();
+          body.append("file", file.files[0]);
+          body.append("mode", mode);
+          if (mode === "commit") body.append("idempotency_key", importKey);
+          try {
+            const response = await fetch(base() + "contacts/import/", {
+              method: "POST", headers: { Authorization: authorization }, body
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(JSON.stringify(result));
+            if (mode === "commit") await render();
+            notice.textContent = mode === "preview"
+              ? result.valid_rows + " valid rows, " + result.errors.length + " errors"
+              : result.created + " contacts imported";
+          } catch (error) { showError(error); }
+        }
+        const preview = element("button", "Preview");
+        preview.className = "secondary";
+        preview.addEventListener("click", () => uploadContacts("preview"));
+        const commit = element("button", "Import");
+        commit.addEventListener("click", () => uploadContacts("commit"));
+        importCard.append(file, preview, commit);
+        content.append(importCard);
+      }
+      const card = element("div");
+      card.className = "card";
+      card.append(element("h2", editingId ? "Edit " + schema.title.slice(0, -1) : "Add " + schema.title.slice(0, -1)));
+      const form = element("form");
+      form.className = "grid";
+      for (const [key, label, type, required, choices] of schema.fields) {
+        const wrapper = element("div");
+        wrapper.className = "field";
+        const fieldLabel = element("label", label);
+        let input;
+        let relationSearch;
+        let relationStatus;
+        if (type === "json") {
+          input = element("textarea");
+          input.rows = 3;
+        } else if (type === "relation") {
+          relationSearch = element("input");
+          relationSearch.type = "search";
+          relationSearch.maxLength = 200;
+          relationSearch.placeholder = "Search " + label.toLowerCase();
+          relationSearch.setAttribute("aria-label", "Search " + label.toLowerCase());
+          input = element("select");
+          const blank = element("option", required ? "Choose " + label.toLowerCase() : "None");
+          blank.value = "";
+          input.append(blank);
+          for (const related of lookups[key]) {
+            const option = element("option", recordName(relationResources[key], related));
+            option.value = related.id;
+            input.append(option);
+          }
+          relationStatus = element("small", "Search to find more choices.");
+          relationStatus.setAttribute("role", "status");
+        } else if (type === "select") {
+          input = element("select");
+          for (const choice of choices) {
+            const option = element("option", choice);
+            option.value = choice;
+            input.append(option);
+          }
+        } else {
+          input = element("input");
+          input.type = type;
+          if (type === "number") input.step = "0.01";
+        }
+        input.name = key;
+        input.id = "field-" + key;
+        input.required = Boolean(required);
+        input.value = type === "json" ? JSON.stringify(current[key] || {}, null, 2) : String(current[key] ?? "");
+        fieldLabel.htmlFor = input.id;
+        wrapper.append(fieldLabel);
+        if (relationSearch) wrapper.append(relationSearch);
+        wrapper.append(input);
+        if (relationStatus) wrapper.append(relationStatus);
+        if (relationSearch) {
+          let searchTimer;
+          let searchSerial = 0;
+          relationSearch.addEventListener("input", () => {
+            const serial = ++searchSerial;
+            clearTimeout(searchTimer);
+            const query = relationSearch.value.trim();
+            relationStatus.textContent = "Searching…";
+            searchTimer = setTimeout(async () => {
+              try {
+                const params = new URLSearchParams({ page: "1", page_size: "20", sort: "name" });
+                if (query) params.set("q", query);
+                const result = await api(requestBase + relationResources[key] + "/?" + params);
+                if (serial !== searchSerial || section !== resource || tenantId !== workspace) return;
+                const selected = input.value;
+                const selectedRecord = lookups[key].find(item => item.id === selected);
+                for (const item of result.results) {
+                  if (!lookups[key].some(existing => existing.id === item.id)) lookups[key].push(item);
+                }
+                input.replaceChildren();
+                const blank = element("option", required ? "Choose " + label.toLowerCase() : "None");
+                blank.value = "";
+                input.append(blank);
+                const options = selectedRecord && !result.results.some(item => item.id === selected)
+                  ? [selectedRecord, ...result.results] : result.results;
+                for (const item of options) {
+                  const option = element("option", recordName(relationResources[key], item));
+                  option.value = item.id;
+                  input.append(option);
+                }
+                input.value = selected;
+                relationStatus.textContent = result.count
+                  ? "Showing " + result.results.length + " of " + result.count + " matches."
+                  : "No matches. Try another search.";
+                clearError();
+              } catch (error) {
+                if (serial === searchSerial) { relationStatus.textContent = "Search failed."; showError(error); }
+              }
+            }, 250);
+          });
+        }
+        form.append(wrapper);
+      }
+      const actions = element("div");
+      actions.className = "row";
+      actions.append(element("button", editingId ? "Save changes" : "Create"));
+      if (editingId) {
+        const cancel = element("button", "Cancel");
+        cancel.type = "button";
+        cancel.className = "secondary";
+        cancel.addEventListener("click", async () => { editingId = ""; await render(); });
+        actions.append(cancel);
+      }
+      form.append(actions);
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        const payload = Object.fromEntries(new FormData(form));
+        for (const key of ["account", "contact", "lead", "opportunity", "amount", "expected_close_date", "due_at"]) {
+          if (key in payload && payload[key] === "") {
+            if (editingId && relationResources[key] && section !== "activities") payload[key] = null;
+            else delete payload[key];
+          }
+        }
+        if (payload.due_at) payload.due_at = new Date(payload.due_at).toISOString();
+        if (section === "products") payload.active = payload.active === "true";
+        if (payload.custom_data) {
+          try { payload.custom_data = JSON.parse(payload.custom_data); }
+          catch { showError(new Error("Custom fields must be valid JSON.")); return; }
+        }
+        try {
+          await api(base() + section + "/" + (editingId ? editingId + "/" : ""), {
+            method: editingId ? "PATCH" : "POST",
+            body: JSON.stringify(payload)
+          });
+          editingId = "";
+          await render();
+        } catch (error) { showError(error); }
+      });
+      card.append(form);
+      content.append(card);
+      const tableCard = element("div");
+      tableCard.className = "card table-wrap";
+      const tools = element("div");
+      tools.className = "list-tools";
+      const searchField = element("div");
+      searchField.className = "field";
+      const searchLabel = element("label", "Search " + schema.title.toLowerCase());
+      const searchInput = element("input");
+      searchInput.type = "search";
+      searchInput.id = "record-search";
+      searchLabel.htmlFor = searchInput.id;
+      searchField.append(searchLabel, searchInput);
+      const sortField = element("div");
+      sortField.className = "field";
+      const sortLabel = element("label", "Sort by");
+      const sortInput = element("select");
+      sortInput.id = "record-sort";
+      sortLabel.htmlFor = sortInput.id;
+      for (const [value, label] of [["newest", "Newest first"], ["oldest", "Oldest first"], ["name", "Name A–Z"]]) {
+        const option = element("option", label);
+        option.value = value;
+        sortInput.append(option);
+      }
+      sortField.append(sortLabel, sortInput);
+      searchInput.value = saved.q;
+      sortInput.value = saved.sort;
+      tools.append(searchField, sortField);
+      const filterField = schema.fields.find(([key, , type, , choices]) =>
+        ["status", "stage", "kind", "active", "priority"].includes(key) && type === "select" && choices
+      );
+      let filterInput;
+      if (filterField) {
+        const filterWrapper = element("div");
+        filterWrapper.className = "field";
+        const filterLabel = element("label", "Filter by " + filterField[1].toLowerCase());
+        filterInput = element("select");
+        filterInput.id = "record-filter";
+        filterLabel.htmlFor = filterInput.id;
+        for (const value of ["", ...filterField[4]]) {
+          const option = element("option", value || "All");
+          option.value = value;
+          filterInput.append(option);
+        }
+        filterInput.value = saved.state;
+        filterWrapper.append(filterLabel, filterInput);
+        tools.append(filterWrapper);
+      }
+      tableCard.append(tools);
+      const table = element("table");
+      const heading = element("tr");
+      for (const label of schema.fields.map(field => field[1])) heading.append(element("th", label));
+      heading.append(element("th", "Actions"));
+      table.append(heading);
+      const pager = element("div");
+      pager.className = "row";
+      const previous = element("button", "Previous");
+      previous.className = "secondary";
+      const pageLabel = element("span");
+      pageLabel.setAttribute("role", "status");
+      const next = element("button", "Next");
+      next.className = "secondary";
+      pager.append(previous, pageLabel, next);
+      const detailCard = element("div");
+      detailCard.className = "card";
+      detailCard.hidden = true;
+      function showDetail(record) {
+        detailCard.replaceChildren(element("h2", recordName(section, record)));
+        const details = element("dl");
+        details.className = "detail-list";
+        for (const [key, label] of schema.fields) {
+          details.append(element("dt", label), element("dd", displayValue(key, record[key])));
+        }
+        detailCard.append(details);
+        detailCard.hidden = false;
+        detailCard.scrollIntoView({ block: "nearest" });
+      }
+      async function showConversion(record) {
+        detailCard.replaceChildren(element("h2", "Convert " + recordName("leads", record)));
+        const loading = element("p", "Loading account choices…");
+        detailCard.append(loading);
+        detailCard.hidden = false;
+        detailCard.scrollIntoView({ block: "nearest" });
+        try {
+          const first = await api(requestBase + "accounts/?page=1&page_size=20&sort=name");
+          if (section !== resource || tenantId !== workspace) return;
+          const accountCache = new Map(first.results.map(account => [account.id, account]));
+          const form = element("form");
+          const accountField = element("div");
+          accountField.className = "field";
+          const accountLabel = element("label", "Account");
+          const accountSearch = element("input");
+          accountSearch.type = "search";
+          accountSearch.maxLength = 200;
+          accountSearch.placeholder = "Search existing accounts";
+          accountSearch.setAttribute("aria-label", "Search existing accounts");
+          const accountSelect = element("select");
+          accountSelect.id = "convert-account";
+          accountLabel.htmlFor = accountSelect.id;
+          const accountStatus = element("small", "Choose an existing account or use the lead company.");
+          accountStatus.setAttribute("role", "status");
+          function accountChoices(items) {
+            const selected = accountSelect.value;
+            const selectedAccount = accountCache.get(selected);
+            accountSelect.replaceChildren();
+            const blank = element("option", record.company
+              ? "Create account from " + record.company : "No account");
+            blank.value = "";
+            accountSelect.append(blank);
+            if (selectedAccount && !items.some(item => item.id === selected)) items = [selectedAccount, ...items];
+            for (const account of items) {
+              accountCache.set(account.id, account);
+              const option = element("option", account.name);
+              option.value = account.id;
+              accountSelect.append(option);
+            }
+            accountSelect.value = selected;
+          }
+          accountChoices(first.results);
+          accountField.append(accountLabel, accountSearch, accountSelect, accountStatus);
+          const opportunityField = element("div");
+          opportunityField.className = "field";
+          const opportunityLabel = element("label", "Opportunity name (optional)");
+          const opportunityName = element("input");
+          opportunityName.id = "convert-opportunity";
+          opportunityName.maxLength = 200;
+          opportunityLabel.htmlFor = opportunityName.id;
+          opportunityField.append(opportunityLabel, opportunityName);
+          const preview = element("p");
+          function updatePreview() {
+            const account = accountCache.get(accountSelect.value);
+            const accountText = account ? "link to " + account.name
+              : record.company ? "create account " + record.company : "create no account";
+            preview.textContent = "Conversion will create a contact, " + accountText +
+              (opportunityName.value.trim() ? ", and opportunity " + opportunityName.value.trim() : ", and no opportunity") + ".";
+          }
+          accountSelect.addEventListener("change", updatePreview);
+          opportunityName.addEventListener("input", updatePreview);
+          updatePreview();
+          let searchTimer;
+          let searchSerial = 0;
+          accountSearch.addEventListener("input", () => {
+            const serial = ++searchSerial;
+            clearTimeout(searchTimer);
+            accountStatus.textContent = "Searching…";
+            searchTimer = setTimeout(async () => {
+              try {
+                const params = new URLSearchParams({ page: "1", page_size: "20", sort: "name" });
+                if (accountSearch.value.trim()) params.set("q", accountSearch.value.trim());
+                const result = await api(requestBase + "accounts/?" + params);
+                if (serial !== searchSerial || section !== resource || tenantId !== workspace) return;
+                accountChoices(result.results);
+                accountStatus.textContent = result.count
+                  ? "Showing " + result.results.length + " of " + result.count + " accounts."
+                  : "No matching accounts.";
+              } catch (error) { if (serial === searchSerial) showError(error); }
+            }, 250);
+          });
+          const actions = element("div");
+          actions.className = "row";
+          const submit = element("button", "Convert lead");
+          const cancel = element("button", "Cancel");
+          cancel.type = "button";
+          cancel.className = "secondary";
+          cancel.addEventListener("click", () => { detailCard.hidden = true; });
+          actions.append(submit, cancel);
+          form.append(accountField, opportunityField, preview, actions);
+          form.addEventListener("submit", async event => {
+            event.preventDefault();
+            const name = opportunityName.value.trim();
+            if (name && !accountSelect.value && !record.company) {
+              showError(new Error("Choose an account to create an opportunity for this lead."));
+              return;
+            }
+            submit.disabled = true;
+            try {
+              const payload = {};
+              if (accountSelect.value) payload.account = accountSelect.value;
+              if (name) payload.opportunity_name = name;
+              const converted = await api(requestBase + "leads/" + record.id + "/convert/", {
+                method: "POST", body: JSON.stringify(payload)
+              });
+              await render();
+              notice.style.color = "#136b43";
+              notice.textContent = "Lead converted. Contact created" +
+                (converted.opportunity ? " with an opportunity." : ".");
+            } catch (error) { showError(error); submit.disabled = false; }
+          });
+          detailCard.replaceChildren(element("h2", "Convert " + recordName("leads", record)), form);
+        } catch (error) { showError(error); detailCard.hidden = true; }
+      }
+      function updateList() {
+        const pages = Math.max(1, Math.ceil(total / 20));
+        table.replaceChildren(heading);
+        if (!records.length) {
+          const emptyRow = element("tr");
+          const cell = element("td", saved.q || saved.state ? "No matching records." : "No records yet.");
+          cell.colSpan = schema.fields.length + 1;
+          emptyRow.append(cell);
+          table.append(emptyRow);
+        }
+        for (const record of records) {
+        const row = element("tr");
+        for (const [key] of schema.fields) row.append(element("td", displayValue(key, record[key])));
+        const actionCell = element("td");
+        const view = element("button", "View");
+        view.className = "secondary";
+        view.addEventListener("click", () => showDetail(record));
+        actionCell.append(view);
+        const edit = element("button", "Edit");
+        edit.className = "secondary";
+        edit.style.marginLeft = "8px";
+        edit.addEventListener("click", async () => { editingId = record.id; await render(); window.scrollTo(0, 0); });
+        actionCell.append(edit);
+        if (section === "leads" && record.status !== "converted" && record.status !== "disqualified") {
+          const convert = element("button", "Convert");
+          convert.style.marginLeft = "8px";
+          convert.addEventListener("click", () => showConversion(record));
+          actionCell.append(convert);
+        }
+        if (section === "contacts") {
+          const consent = element("button", "Record consent");
+          consent.className = "secondary";
+          consent.style.marginLeft = "8px";
+          consent.addEventListener("click", async () => {
+            const choice = window.prompt("Type grant or revoke to record consent.");
+            if (choice !== "grant" && choice !== "revoke") return;
+            const source = window.prompt("How was this consent decision recorded?");
+            if (!source || !source.trim()) return;
+            const granted = choice === "grant";
+            try {
+              await api(base() + "contacts/" + record.id + "/consent/", {
+                method: "POST",
+                body: JSON.stringify({ granted, source })
+              });
+              clearError();
+            } catch (error) { showError(error); }
+          });
+          actionCell.append(consent);
+        }
+        if (section === "campaigns") {
+          const audience = element("button", "Audience");
+          audience.className = "secondary";
+          audience.style.marginLeft = "8px";
+          audience.addEventListener("click", async () => {
+            try {
+              const contacts = await api(base() + "campaigns/" + record.id + "/audience/");
+              window.alert(contacts.length + " contacts with current consent");
+            } catch (error) { showError(error); }
+          });
+          actionCell.append(audience);
+        }
+        row.append(actionCell);
+        table.append(row);
+      }
+        pageLabel.textContent = "Page " + saved.page + " of " + pages + " · " + total + " records";
+        previous.disabled = saved.page === 1;
+        next.disabled = saved.page === pages;
+      }
+      let requestSerial = 0;
+      let committed = { ...saved };
+      async function loadPage() {
+        const serial = ++requestSerial;
+        pageLabel.textContent = "Loading records…";
+        previous.disabled = true;
+        next.disabled = true;
+        try {
+          let result = await api(listUrl());
+          if (serial !== requestSerial || section !== resource || tenantId !== workspace) return;
+          const pages = Math.max(1, Math.ceil(result.count / 20));
+          if (saved.page > pages) {
+            saved.page = pages;
+            result = await api(listUrl());
+            if (serial !== requestSerial || section !== resource || tenantId !== workspace) return;
+          }
+          await hydrateLookups(result.results);
+          if (serial !== requestSerial || section !== resource || tenantId !== workspace) return;
+          records = result.results;
+          total = result.count;
+          committed = { ...saved };
+          listStates.set(stateKey, saved);
+          detailCard.hidden = true;
+          updateList();
+          clearError();
+        } catch (error) {
+          if (serial === requestSerial) {
+            Object.assign(saved, committed);
+            searchInput.value = saved.q;
+            sortInput.value = saved.sort;
+            if (filterInput) filterInput.value = saved.state;
+            updateList();
+            showError(error);
+          }
+        }
+      }
+      let searchTimer;
+      searchInput.addEventListener("input", () => {
+        ++requestSerial;
+        clearTimeout(searchTimer);
+        saved.q = searchInput.value.trim();
+        saved.page = 1;
+        searchTimer = setTimeout(loadPage, 250);
+      });
+      sortInput.addEventListener("change", () => { saved.sort = sortInput.value; saved.page = 1; loadPage(); });
+      if (filterInput) filterInput.addEventListener("change", () => {
+        saved.state = filterInput.value;
+        saved.page = 1;
+        loadPage();
+      });
+      previous.addEventListener("click", () => { saved.page -= 1; loadPage(); });
+      next.addEventListener("click", () => { saved.page += 1; loadPage(); });
+      tableCard.append(table);
+      tableCard.append(pager);
+      content.append(tableCard);
+      content.append(detailCard);
+      updateList();
+    }
+  </script>
+</body>
+</html>

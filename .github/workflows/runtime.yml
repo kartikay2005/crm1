@@ -1,5 +1,8 @@
 name: Runtime dependency gate
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 jobs:
   runtime:
     runs-on: ubuntu-latest
@@ -14,6 +17,8 @@ jobs:
           - 5432:5432
         options: --health-cmd "pg_isready -U crm" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
+      DJANGO_SECRET_KEY: ci-only-not-a-production-secret
+      DJANGO_ALLOWED_HOSTS: localhost,testserver
       CRM_TEST_POSTGRES: '1'
       PGHOST: localhost
       PGPORT: '5432'
@@ -35,4 +40,9 @@ jobs:
           DJANGO_SECRET_KEY: ci-only-not-a-production-secret
           DJANGO_ALLOWED_HOSTS: localhost
       - run: python -c "import rest_framework, psycopg; c=psycopg.connect('host=localhost dbname=crm user=crm password=ci-only-password'); assert c.execute('SELECT 1').fetchone()==(1,); c.close()"
-      - run: python -m unittest discover -s backend -v
+      - run: python backend/manage.py makemigrations --check --dry-run
+      - run: python backend/manage.py migrate --noinput
+      - run: python manage.py test sales tenancy support commerce marketing workflows data_lifecycle ai_assistant crm --verbosity 2
+        working-directory: backend
+      - run: python -m unittest test_http_contract test_policy test_runtime_contract -v
+        working-directory: backend

@@ -1,7 +1,10 @@
-# CRM Studio
+# CRM Studio AI
 
-Status: design approved; implementation not yet verified. Configurable hybrid CRM for shared SaaS and dedicated installations. Salesforce is a feature benchmark, not a code or UI source.
+An AI-first CRM in development. The assistant is the primary workspace. It retrieves bounded tenant data, proposes typed business actions, and waits for the user to approve writes. The existing sales, service, marketing and commerce records are the business system the assistant operates on.
 
+The first live AI flow uses a local qwen2.5 model through Ollama. It can review lead activity and propose follow-up tasks. The server validates proposed lead IDs, task titles and current membership, then creates approved tasks in one transaction. Model output cannot write records directly. Every business operation also has a manual CRM screen or REST API. The local model is optional. Administrators can issue scoped, revocable integration tokens for external systems and hosted AI services they choose to connect.
+
+Local development is configured at http://127.0.0.1:18080/ while the CRM and Ollama terminal sessions are running. Demo login details are in the ignored .venv/demo-credentials.txt file. Local PostgreSQL uses port 55439 and Ollama uses port 11435. The AI feature has not been exercised with a live prompt in this session.
 ## ADR-001: Python-first modular monolith
 Django + DRF, PostgreSQL, Next.js/TypeScript, Celery/Redis, S3-compatible storage; pgvector optional. Prefer modular monolith over microservices to reduce deployment cost and distributed failure modes. Shared SaaS uses tenant-scoped records, composite tenant constraints, explicit authorization and PostgreSQL RLS as defense in depth; dedicated installations use separate database and storage. API, worker and UI are independently deployable. Workers consume durable outbox events with idempotency keys, retries and dead-letter handling. AI uses permission-checked application services, not direct database writes. Initial capacity target (unverified): 10 tenants, 20 concurrent users, 100k records per tenant; benchmark before commercial claims. Provider outages degrade optional integrations; database outage fails closed. Extract services only when measured scaling or isolation requires it.
 
