@@ -25,6 +25,7 @@ class TenantModelViewSet(ModelViewSet):
         if membership is None:
             raise PermissionDenied("Tenant access denied.")
         self.tenant = membership.tenant
+        self.membership = membership
 
     def get_queryset(self):
         return self.queryset.filter(tenant=self.tenant)
@@ -108,3 +109,12 @@ class TenantModelViewSet(ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(tenant=self.tenant)
+
+
+class AdminWriteMixin:
+    """Keep configuration and consent changes behind the tenant admin role."""
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        if request.method not in ("GET", "HEAD", "OPTIONS") and self.membership.role != Membership.Role.ADMIN:
+            raise PermissionDenied("Administrator access required.")

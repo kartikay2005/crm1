@@ -1,4 +1,3 @@
-from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
@@ -11,10 +10,6 @@ from rest_framework.views import APIView
 from .models import Membership, Tenant
 
 
-class MemberInput(serializers.Serializer):
-    username = serializers.CharField(max_length=150)
-
-
 class RoleInput(serializers.Serializer):
     role = serializers.ChoiceField(choices=Membership.Role.choices)
 
@@ -22,6 +17,7 @@ class RoleInput(serializers.Serializer):
 class TenantMembers(APIView):
     authentication_classes = [NoChallengeBasicAuthentication]
     permission_classes = [IsAuthenticated]
+    http_method_names = ["get", "head", "options"]
 
     def require_admin(self, request, tenant_id):
         if not Membership.objects.filter(
@@ -36,26 +32,6 @@ class TenantMembers(APIView):
             {"id": member.pk, "username": member.user.get_username(), "role": member.role}
             for member in members
         ])
-
-    def post(self, request, tenant_id):
-        self.require_admin(request, tenant_id)
-        payload = MemberInput(data=request.data)
-        payload.is_valid(raise_exception=True)
-        try:
-            user = get_user_model().objects.get_by_natural_key(payload.validated_data["username"])
-        except get_user_model().DoesNotExist:
-            raise serializers.ValidationError("User does not exist.")
-        if not user.is_active:
-            raise serializers.ValidationError("User is inactive.")
-        member, created = Membership.objects.get_or_create(
-            tenant_id=tenant_id, user=user,
-            defaults={"role": Membership.Role.MEMBER},
-        )
-        return Response(
-            {"id": member.pk, "username": user.get_username(), "role": member.role},
-            status=201 if created else 200,
-        )
-
 
 class TenantMemberDetail(APIView):
     authentication_classes = [NoChallengeBasicAuthentication]

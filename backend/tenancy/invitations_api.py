@@ -17,7 +17,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .authentication import NoChallengeBasicAuthentication
+from .email_delivery import deliver, public_link
 from .models import Membership, TenantInvitation
+from .rate_limits import client_ip, hit_limit
 
 
 class IssueInput(serializers.Serializer):
@@ -58,9 +60,11 @@ class TenantInvitations(APIView):
     @transaction.atomic
     def post(self, request, tenant_id):
         require_admin(request, tenant_id)
+        hit_limit("invite-admin", f"{tenant_id}:{request.user.pk}", 20)
         payload = IssueInput(data=request.data)
         payload.is_valid(raise_exception=True)
         email = payload.validated_data["email"].strip().lower()
+        hit_limit("invite-address", f"{tenant_id}:{email}", 3)
         if Membership.objects.filter(tenant_id=tenant_id, user__email__iexact=email).exists():
             raise serializers.ValidationError({"email": "This address already belongs to a workspace member."})
         now = timezone.now()
@@ -69,6 +73,7 @@ class TenantInvitations(APIView):
             accepted_at__isnull=True, revoked_at__isnull=True,
         ).update(revoked_at=now)
         secret = secrets.token_urlsafe(48)
+        link = public_link("invite", secret)
         invitation = TenantInvitation.objects.create(
             tenant_id=tenant_id,
             invited_by=request.user,
@@ -76,9 +81,9 @@ class TenantInvitations(APIView):
             token_hash=hashlib.sha256(secret.encode("utf-8")).hexdigest(),
             expires_at=now + timedelta(hours=48),
         )
+        deliver("Join your CRM workspace", f"You were invited to a CRM workspace. Open this link within 48 hours:\n{link}\n\nIf you did not expect this invitation, ignore this email.", email)
         response = Response({
             "invitation_id": str(invitation.pk),
-            "token": secret,
             "expires_at": invitation.expires_at,
         }, status=201)
         response["Cache-Control"] = "no-store"
@@ -107,8 +112,12 @@ class AcceptInvitation(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
 
-    @transaction.atomic
     def post(self, request):
+        hit_limit("invite-accept-ip", client_ip(request), 30)
+        return self._accept(request)
+
+    @transaction.atomic
+    def _accept(self, request):
         payload = AcceptInput(data=request.data)
         payload.is_valid(raise_exception=True)
         token_hash = hashlib.sha256(payload.validated_data["token"].encode("utf-8")).hexdigest()

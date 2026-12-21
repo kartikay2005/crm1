@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
+  <meta name="referrer" content="no-referrer">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CRM Studio AI</title>
@@ -57,6 +58,25 @@
         <input name="password" type="password" autocomplete="current-password" placeholder="Password" required>
         <button>Sign in</button>
       </form>
+      <button id="forgot-password" class="secondary" type="button">Forgot password?</button>
+    </section>
+    <section id="recovery-request-panel" class="card" hidden>
+      <h1>Reset your password</h1>
+      <p>Enter the email address on your CRM account. If an account exists, you will receive a reset link.</p>
+      <form id="recovery-request-form" class="row">
+        <input name="email" type="email" autocomplete="email" aria-label="Account email" required>
+        <button>Send reset link</button>
+      </form>
+      <button class="secondary entry-back" type="button">Back to sign in</button>
+    </section>
+    <section id="recovery-confirm-panel" class="card" hidden>
+      <h1>Choose a new password</h1>
+      <form id="recovery-confirm-form" class="grid">
+        <div class="field"><label for="recovery-new-password">New password (at least 12 characters)</label><input id="recovery-new-password" name="new_password" type="password" autocomplete="new-password" minlength="12" required></div>
+        <div class="field"><label for="recovery-confirm-password">Confirm password</label><input id="recovery-confirm-password" name="confirm_password" type="password" autocomplete="new-password" minlength="12" required></div>
+        <button>Reset password</button>
+      </form>
+      <button class="secondary entry-back" type="button">Back to sign in</button>
     </section>
     <section id="invite-panel" class="card" hidden>
       <h1>Join a workspace</h1>
@@ -103,12 +123,54 @@
     const content = document.getElementById("content");
 
     function showEntryPanel() {
-      const token = new URLSearchParams(location.hash.slice(1)).get("invite");
-      document.getElementById("invite-panel").hidden = !token;
-      document.getElementById("login-panel").hidden = Boolean(token);
+      const parameters = new URLSearchParams(location.hash.slice(1));
+      const invite = parameters.get("invite");
+      const reset = parameters.get("reset");
+      document.getElementById("invite-panel").hidden = !invite;
+      document.getElementById("recovery-confirm-panel").hidden = !reset;
+      document.getElementById("recovery-request-panel").hidden = true;
+      document.getElementById("login-panel").hidden = Boolean(invite || reset);
     }
     showEntryPanel();
     window.addEventListener("hashchange", showEntryPanel);
+    document.getElementById("forgot-password").addEventListener("click", () => {
+      document.getElementById("login-panel").hidden = true;
+      document.getElementById("recovery-request-panel").hidden = false;
+      clearError();
+    });
+    for (const button of document.querySelectorAll(".entry-back")) button.addEventListener("click", () => {
+      history.replaceState(null, "", location.pathname + location.search);
+      showEntryPanel();
+      clearError();
+    });
+    document.getElementById("recovery-request-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      try {
+        const email = new FormData(event.currentTarget).get("email");
+        const result = await api("/api/auth/password/recovery/", { method: "POST", body: JSON.stringify({ email }) });
+        event.currentTarget.reset();
+        notice.style.color = "#136b43";
+        notice.textContent = result.detail;
+      } catch (error) { showError(error); }
+    });
+    document.getElementById("recovery-confirm-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      const token = new URLSearchParams(location.hash.slice(1)).get("reset");
+      const values = new FormData(event.currentTarget);
+      if (values.get("new_password") !== values.get("confirm_password")) {
+        showError(new Error("Passwords do not match.")); return;
+      }
+      try {
+        const result = await api("/api/auth/password/recovery/confirm/", {
+          method: "POST", body: JSON.stringify({ token, new_password: values.get("new_password") })
+        });
+        history.replaceState(null, "", location.pathname + location.search);
+        event.currentTarget.reset();
+        showEntryPanel();
+        notice.style.color = "#136b43";
+        notice.textContent = result.detail;
+      } catch (error) { showError(error); }
+    });
 
     async function api(path, options = {}) {
       const response = await fetch(path, {
@@ -465,23 +527,6 @@
       const membersCard = element("div");
       membersCard.className = "card";
       membersCard.append(element("h2", "Workspace members"));
-      const addMember = element("form");
-      addMember.className = "row";
-      const username = element("input");
-      username.placeholder = "Existing username";
-      username.required = true;
-      addMember.append(username, element("button", "Add member"));
-      addMember.addEventListener("submit", async event => {
-        event.preventDefault();
-        try {
-          await api(base() + "members/", {
-            method: "POST",
-            body: JSON.stringify({ username: username.value })
-          });
-          await render();
-        } catch (error) { showError(error); }
-      });
-      membersCard.append(addMember);
       for (const member of members) {
         const row = element("div");
         row.className = "row";
@@ -519,7 +564,7 @@
       const invitationCard = element("div");
       invitationCard.className = "card";
       invitationCard.append(element("h2", "Invite a teammate"));
-      invitationCard.append(element("p", "Create a one-time member invitation. Share the link privately; it expires after 48 hours."));
+      invitationCard.append(element("p", "Send a one-time invitation by email. It expires after 48 hours."));
       const invitationForm = element("form");
       invitationForm.className = "row";
       const inviteEmail = element("input");
@@ -561,24 +606,10 @@
       invitationForm.addEventListener("submit", async event => {
         event.preventDefault();
         try {
-          const issued = await api(base() + "invitations/", {
+          await api(base() + "invitations/", {
             method: "POST", body: JSON.stringify({ email: inviteEmail.value })
           });
-          const link = location.origin + location.pathname + "#invite=" + encodeURIComponent(issued.token);
-          const linkInput = element("input");
-          linkInput.type = "text";
-          linkInput.readOnly = true;
-          linkInput.value = link;
-          linkInput.style.width = "100%";
-          linkInput.setAttribute("aria-label", "One-time invitation link");
-          const copy = element("button", "Copy link");
-          copy.type = "button";
-          copy.className = "secondary";
-          copy.addEventListener("click", async () => {
-            try { await navigator.clipboard.writeText(link); }
-            catch { linkInput.select(); showError(new Error("Copy the selected link manually.")); }
-          });
-          invitationResult.replaceChildren(element("p", "Copy this link now. It will not be shown again."), linkInput, copy);
+          invitationResult.replaceChildren(element("p", "Invitation sent by email."));
           inviteEmail.value = "";
           await refreshInvitations();
           clearError();
@@ -859,6 +890,9 @@
     }
     async function renderRecords() {
       const resource = section;
+      const isAdmin = document.getElementById("tenant-select").selectedOptions[0]?.dataset.role === "admin";
+      const mayWrite = isAdmin || !["products", "campaigns"].includes(resource);
+      if (!mayWrite) editingId = "";
       const workspace = tenantId;
       const requestBase = base();
       const schema = schemas[resource];
@@ -1102,7 +1136,7 @@
         } catch (error) { showError(error); }
       });
       card.append(form);
-      content.append(card);
+      if (mayWrite) content.append(card);
       const tableCard = element("div");
       tableCard.className = "card table-wrap";
       const tools = element("div");
@@ -1315,14 +1349,14 @@
         edit.className = "secondary";
         edit.style.marginLeft = "8px";
         edit.addEventListener("click", async () => { editingId = record.id; await render(); window.scrollTo(0, 0); });
-        actionCell.append(edit);
+        if (mayWrite) actionCell.append(edit);
         if (section === "leads" && record.status !== "converted" && record.status !== "disqualified") {
           const convert = element("button", "Convert");
           convert.style.marginLeft = "8px";
           convert.addEventListener("click", () => showConversion(record));
           actionCell.append(convert);
         }
-        if (section === "contacts") {
+        if (section === "contacts" && isAdmin) {
           const consent = element("button", "Record consent");
           consent.className = "secondary";
           consent.style.marginLeft = "8px";

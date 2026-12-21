@@ -5,6 +5,7 @@ from rest_framework.authentication import BaseAuthentication, BasicAuthenticatio
 from rest_framework.exceptions import AuthenticationFailed
 
 from .models import BrowserSession, IntegrationToken, Membership
+from .rate_limits import client_ip, hit_limit
 
 
 class TenantTokenAuthentication(BaseAuthentication):
@@ -43,6 +44,10 @@ class NoChallengeBasicAuthentication(BasicAuthentication):
     def authenticate(self, request):
         header = request.META.get("HTTP_AUTHORIZATION", "")
         if not header.startswith("Session "):
+            if header.startswith("Basic "):
+                if request.path != "/api/auth/session/":
+                    raise AuthenticationFailed("Sign in to obtain a browser session.")
+                hit_limit("basic-ip", client_ip(request), 30)
             return super().authenticate(request)
         secret = header[8:].strip()
         if len(secret) < 32 or len(secret) > 200:

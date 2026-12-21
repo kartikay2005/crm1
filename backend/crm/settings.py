@@ -16,8 +16,23 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 REST_FRAMEWORK = {'DEFAULT_RENDERER_CLASSES': ['rest_framework.renderers.JSONRenderer']}
-MIDDLEWARE = ['django.middleware.security.SecurityMiddleware']
+MIDDLEWARE = [
+    'django.middleware.security.SecurityMiddleware',
+    'django.middleware.csrf.CsrfViewMiddleware',
+    'django.middleware.clickjacking.XFrameOptionsMiddleware',
+]
 USE_TZ = True
+CRM_PUBLIC_BASE_URL = os.environ.get('CRM_PUBLIC_BASE_URL', '').rstrip('/')
+DEFAULT_FROM_EMAIL = os.environ.get('CRM_FROM_EMAIL', '')
+EMAIL_BACKEND = os.environ.get('CRM_EMAIL_BACKEND', 'django.core.mail.backends.smtp.EmailBackend')
+EMAIL_FILE_PATH = os.environ.get('CRM_EMAIL_FILE_PATH', '')
+EMAIL_HOST = os.environ.get('CRM_SMTP_HOST', 'smtp-relay.brevo.com')
+EMAIL_PORT = int(os.environ.get('CRM_SMTP_PORT', '587'))
+EMAIL_HOST_USER = os.environ.get('CRM_SMTP_USER', '')
+EMAIL_HOST_PASSWORD = os.environ.get('CRM_SMTP_PASSWORD', '')
+EMAIL_USE_TLS = os.environ.get('CRM_SMTP_TLS', 'true').lower() == 'true'
+EMAIL_TIMEOUT = 10
+PASSWORD_RESET_TIMEOUT = 3600
 DATABASES = {'default': {
     'ENGINE': 'django.db.backends.postgresql',
     'NAME': os.environ.get('PGDATABASE', ''),

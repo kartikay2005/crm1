@@ -4,13 +4,14 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .authentication import NoChallengeBasicAuthentication
-from .models import BrowserSession
+from .models import BrowserSession, PasswordRecovery
 
 
 class PasswordChangeInput(serializers.Serializer):
@@ -38,6 +39,7 @@ class ChangePassword(APIView):
         user.set_password(new)
         user.save(update_fields=["password"])
         BrowserSession.objects.filter(user=user).delete()
+        PasswordRecovery.objects.filter(user=user, used_at__isnull=True).update(used_at=timezone.now())
         response = Response({"detail": "Password changed. Sign in again."})
         response["Cache-Control"] = "no-store"
         return response

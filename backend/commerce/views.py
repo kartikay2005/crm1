@@ -3,7 +3,7 @@ from django.shortcuts import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
-from tenancy.api import TenantModelViewSet
+from tenancy.api import AdminWriteMixin, TenantModelViewSet
 from tenancy.models import Membership
 
 from .models import Product, Quote, Invoice
@@ -11,7 +11,7 @@ from .serializers import ProductSerializer, QuoteSerializer, QuoteStatusSerializ
 from .services import create_invoice_from_quote
 
 
-class ProductViewSet(TenantModelViewSet):
+class ProductViewSet(AdminWriteMixin, TenantModelViewSet):
     queryset = Product.objects.all()
     serializer_class = ProductSerializer
 

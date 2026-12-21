@@ -1,6 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 
 class MembershipApiTests(TestCase):
@@ -19,8 +19,10 @@ class MembershipApiTests(TestCase):
 
     def test_authenticated_scope_and_revocation(self):
         from base64 import b64encode
-        header = "Basic " + b64encode(b"alice:demo-password").decode()
-        headers = {"HTTP_AUTHORIZATION": header}
+        basic = "Basic " + b64encode(b"alice:demo-password").decode()
+        sign_in = self.client.post("/api/auth/session/", HTTP_AUTHORIZATION=basic)
+        self.assertEqual(sign_in.status_code, 201)
+        headers = {"HTTP_AUTHORIZATION": "Session " + sign_in.json()["token"]}
         response = self.client.get(self.url, {"tenant": "South"}, **headers)
         self.assertEqual(response.json(), [{"id": str(self.tenant.pk), "name": "North", "role": "member"}])
         self.assertEqual(self.client.post(self.url, **headers).status_code, 405)
@@ -73,3 +75,18 @@ class BrowserSessionTests(TestCase):
         response = self.client.post("/api/auth/session/", HTTP_AUTHORIZATION=invalid)
         self.assertEqual(response.status_code, 403)
         self.assertNotIn("WWW-Authenticate", response.headers)
+
+    def test_basic_auth_is_rejected_outside_sign_in(self):
+        from base64 import b64encode
+
+        basic = "Basic " + b64encode(b"browser:demo-password").decode()
+        self.assertEqual(self.client.get("/api/me/tenants/", HTTP_AUTHORIZATION=basic).status_code, 403)
+
+    @override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
+    def test_sign_in_attempts_are_limited(self):
+        from base64 import b64encode
+
+        invalid = "Basic " + b64encode(b"missing-user:wrong-password").decode()
+        for _ in range(30):
+            self.assertEqual(self.client.post("/api/auth/session/", HTTP_AUTHORIZATION=invalid).status_code, 403)
+        self.assertEqual(self.client.post("/api/auth/session/", HTTP_AUTHORIZATION=invalid).status_code, 429)

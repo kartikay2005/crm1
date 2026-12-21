@@ -23,6 +23,7 @@ from tenancy.members_api import TenantMembers, TenantMemberDetail
 from tenancy.tokens_api import IntegrationTokens, RevokeIntegrationToken
 from tenancy.invitations_api import TenantInvitations, TenantInvitationDetail, AcceptInvitation
 from tenancy.password_api import ChangePassword
+from tenancy.recovery_api import RequestPasswordRecovery, ConfirmPasswordRecovery
 
 
 @require_safe
@@ -47,6 +48,8 @@ urlpatterns = [
     path('api/me/tenants/', MyTenants.as_view()),
     path('api/auth/session/', BrowserSessionView.as_view()),
     path('api/auth/password/change/', ChangePassword.as_view()),
+    path('api/auth/password/recovery/', RequestPasswordRecovery.as_view()),
+    path('api/auth/password/recovery/confirm/', ConfirmPasswordRecovery.as_view()),
     path('api/invitations/accept/', AcceptInvitation.as_view()),
     path('api/tenants/<uuid:tenant_id>/invitations/', TenantInvitations.as_view()),
     path('api/tenants/<uuid:tenant_id>/invitations/<uuid:invitation_id>/', TenantInvitationDetail.as_view()),

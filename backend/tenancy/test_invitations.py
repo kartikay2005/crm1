@@ -1,16 +1,22 @@
 """Invitation entry point for the first customer onboarding journey."""
 
 from datetime import timedelta
+import re
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.core import mail
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from .models import Membership, Tenant
 
 
+@override_settings(CRM_PUBLIC_BASE_URL="http://testserver", DEFAULT_FROM_EMAIL="crm@example.test", EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class InvitationApiTests(TestCase):
+    def emailed_token(self):
+        return re.search(r"#invite=(\S+)", mail.outbox[-1].body).group(1)
+
     def setUp(self):
         self.owner = get_user_model().objects.create_user(username="owner", password="OwnerPass-12345")
         self.tenant = Tenant.objects.create(name="North")
@@ -23,8 +29,9 @@ class InvitationApiTests(TestCase):
     def test_admin_invites_new_user_once_into_only_their_tenant(self):
         issued = self.client.post(self.issue_url, {"email": "new@example.test"}, format="json")
         self.assertEqual(issued.status_code, 201)
-        token = issued.json()["token"]
+        token = self.emailed_token()
         self.assertNotEqual(token, "")
+        self.assertNotIn("token", issued.json())
         self.assertEqual(issued["Cache-Control"], "no-store")
         from .models import TenantInvitation
         self.assertNotEqual(TenantInvitation.objects.get(pk=issued.json()["invitation_id"]).token_hash, token)
@@ -67,7 +74,7 @@ class InvitationApiTests(TestCase):
         self.client.force_authenticate(user=self.owner)
         self.assertEqual(self.client.delete(revoke_url).status_code, 204)
         self.assertEqual(APIClient().post("/api/invitations/accept/", {
-            "token": issued.json()["token"], "username": "new-user", "password": "Strong-New-Pass-12345",
+            "token": self.emailed_token(), "username": "new-user", "password": "Strong-New-Pass-12345",
         }, format="json").status_code, 400)
 
     def test_existing_user_must_prove_password_and_expired_invite_fails(self):
@@ -75,7 +82,7 @@ class InvitationApiTests(TestCase):
             username="existing", email="existing@example.test", password="Existing-Pass-12345"
         )
         issued = self.client.post(self.issue_url, {"email": existing.email}, format="json")
-        token = issued.json()["token"]
+        token = self.emailed_token()
         anonymous = APIClient()
         self.assertEqual(anonymous.post("/api/invitations/accept/", {
             "token": token, "username": existing.username, "password": "wrong-password",
@@ -92,13 +99,29 @@ class InvitationApiTests(TestCase):
             expires_at=timezone.now() - timedelta(seconds=1)
         )
         self.assertEqual(anonymous.post("/api/invitations/accept/", {
-            "token": expired.json()["token"], "username": "later", "password": "Strong-New-Pass-12345",
+            "token": self.emailed_token(), "username": "later", "password": "Strong-New-Pass-12345",
         }, format="json").status_code, 400)
 
     def test_weak_password_is_rejected_without_consuming_invitation(self):
         issued = self.client.post(self.issue_url, {"email": "new@example.test"}, format="json")
         response = APIClient().post("/api/invitations/accept/", {
-            "token": issued.json()["token"], "username": "new-user", "password": "123",
+            "token": self.emailed_token(), "username": "new-user", "password": "123",
         }, format="json")
         self.assertEqual(response.status_code, 400)
         self.assertFalse(get_user_model().objects.filter(username="new-user").exists())
+
+    @override_settings(CRM_PUBLIC_BASE_URL="")
+    def test_missing_delivery_configuration_does_not_issue_invitation(self):
+        from .models import TenantInvitation
+
+        response = self.client.post(self.issue_url, {"email": "new@example.test"}, format="json")
+        self.assertEqual(response.status_code, 503)
+        self.assertFalse(TenantInvitation.objects.exists())
+
+    def test_invalid_accept_attempts_are_limited(self):
+        anonymous = APIClient()
+        url = "/api/invitations/accept/"
+        data = {"token": "invalid-token-value-that-is-long-enough", "username": "fake", "password": "Password-12345"}
+        for _ in range(30):
+            self.assertEqual(anonymous.post(url, data, format="json").status_code, 400)
+        self.assertEqual(anonymous.post(url, data, format="json").status_code, 429)

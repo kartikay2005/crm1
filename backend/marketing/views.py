@@ -3,13 +3,13 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from sales.models import Contact
-from tenancy.api import TenantModelViewSet
+from tenancy.api import AdminWriteMixin, TenantModelViewSet
 
 from .models import Campaign, ConsentEvent
 from .serializers import CampaignSerializer, ConsentInput
 
 
-class CampaignViewSet(TenantModelViewSet):
+class CampaignViewSet(AdminWriteMixin, TenantModelViewSet):
     queryset = Campaign.objects.all()
     serializer_class = CampaignSerializer
 
@@ -33,7 +33,7 @@ class CampaignViewSet(TenantModelViewSet):
         ])
 
 
-class ContactConsentViewSet(TenantModelViewSet):
+class ContactConsentViewSet(AdminWriteMixin, TenantModelViewSet):
     queryset = Contact.objects.all()
     http_method_names = ["post", "options"]
 
