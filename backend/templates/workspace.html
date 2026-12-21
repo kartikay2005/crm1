@@ -277,6 +277,7 @@
                   { method: "POST", body: JSON.stringify({}) }
                 );
                 result.append(element("p", applied.task_ids.length + " tasks created."));
+                await refreshAIHistory();
               } catch (error) {
                 approve.disabled = false;
                 showError(error);
@@ -284,9 +285,11 @@
             });
             result.append(approve);
           }
+          await refreshAIHistory();
           clearError();
         } catch (error) {
           result.replaceChildren();
+          await refreshAIHistory().catch(() => {});
           showError(error);
         } finally {
           submit.disabled = false;
@@ -294,6 +297,26 @@
       });
       card.append(form, result);
       content.append(card);
+      const historyCard = element("div");
+      historyCard.className = "card";
+      historyCard.append(element("h2", "Recent AI decisions"));
+      const historyList = element("div");
+      historyCard.append(historyList);
+      content.append(historyCard);
+      async function refreshAIHistory() {
+        const events = await api(base() + "ai/events/");
+        historyList.replaceChildren();
+        if (!events.length) {
+          historyList.append(element("p", "No AI decisions yet."));
+          return;
+        }
+        for (const item of events.slice(0, 20)) {
+          const label = item.event.replaceAll("_", " ");
+          const reason = item.reason ? " · " + item.reason.replaceAll("_", " ") : "";
+          historyList.append(element("p", new Date(item.created_at).toLocaleString() + " · " + label + reason));
+        }
+      }
+      await refreshAIHistory();
       const briefingCard = element("div");
       briefingCard.className = "card";
       briefingCard.append(element("h2", "Ask about your workspace"));

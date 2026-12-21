@@ -9,7 +9,7 @@ from commerce.views import ProductViewSet, QuoteViewSet, InvoiceViewSet
 from marketing.views import CampaignViewSet, ContactConsentViewSet
 from workflows.views import WorkflowRuleViewSet
 from data_lifecycle.views import ImportContacts
-from ai_assistant.views import PlanFollowUps, ApplyFollowUps
+from ai_assistant.views import PlanFollowUps, ApplyFollowUps, AIAuditHistory
 from ai_assistant.overview import WorkspaceBriefing
 from crm.workspace import workspace
 from crm.exports import ExportRecords
@@ -87,6 +87,7 @@ urlpatterns = [
     path('api/tenants/<uuid:tenant_id>/workflow-rules/<uuid:pk>/', WorkflowRuleViewSet.as_view({'get': 'retrieve', 'patch': 'partial_update'})),
     path('api/tenants/<uuid:tenant_id>/contacts/import/', ImportContacts.as_view()),
     path('api/tenants/<uuid:tenant_id>/ai/plan/', PlanFollowUps.as_view()),
+    path('api/tenants/<uuid:tenant_id>/ai/events/', AIAuditHistory.as_view()),
     path('api/tenants/<uuid:tenant_id>/ai/proposals/<uuid:proposal_id>/apply/', ApplyFollowUps.as_view()),
     path('api/tenants/<uuid:tenant_id>/ai/briefing/', WorkspaceBriefing.as_view()),
     path('api/tenants/<uuid:tenant_id>/integration-tokens/', IntegrationTokens.as_view()),

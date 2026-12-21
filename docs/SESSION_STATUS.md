@@ -71,6 +71,12 @@ This is an **AI-first CRM with complete manual paths**. AI should help users fin
 - Lead conversion in the browser now presents account and optional opportunity choices before submission. The API's existing idempotency and cross-tenant account rejection passed two focused tests. The new UI passed JavaScript syntax and Django template rendering checks; a signed-in browser journey has not yet been exercised.
 - The full CRM app group passed 14 tests after these changes; `makemigrations --check --dry-run` found no pending schema changes. The local app was restarted again after the conversion UI edit, returned readiness OK, and served both new browser flows. This is development verification, not a customer release gate.
 
+### AI follow-up audit slice (21 December 2026)
+
+- Added tenant-scoped, actor-visible history for follow-up plan creation, provider and model-output failures, approval, rejected apply and replay. The browser AI screen shows recent decisions. Audit entries contain fixed event and reason codes, proposal ID when available, and time; they omit raw prompts and model answers.
+- Added migration `ai_assistant.0002_aiauditevent` and behavior tests for approval/replay, outage, changed lead and invalid model output. The full Django app group passed 20 tests; `makemigrations --check --dry-run` found no pending model changes, and workspace JavaScript syntax passed. This does not cover a signed-in browser journey.
+- Windows reserved the former local PostgreSQL port 55439. The ignored local runtime and launcher now use port 55455. A verified backup was saved at `.venv/backups/before-ai-audit-20261221.dump` before applying the audit migration. After restart, the local workspace and database readiness returned HTTP 200 and the AI history UI was served.
+
 ## What remains to be implemented
 
 ### Priority 1 — reliable, usable daily CRM

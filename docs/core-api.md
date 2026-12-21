@@ -36,6 +36,8 @@ Tenant administrators can issue one-time member invitations with POST /api/tenan
 
 Authenticated users can change their password with POST /api/auth/password/change/ using current_password and new_password. The current password must match and the new password must pass the configured validators. Success revokes all browser sessions for that user, so the user must sign in again. The workspace Settings screen provides this form to every member. Account recovery is not yet implemented.
 
+GET /api/tenants/{tenant_id}/ai/events/ returns the signed-in actor's 100 most recent AI follow-up events in that tenant. Events record plan creation, provider or model-output failure, task approval, rejected apply, and replay, with fixed reason codes. The endpoint does not return raw prompts or model answers. It requires current tenant membership, returns no-store, and has no write or delete operation. Workspace AI shows the 20 most recent entries.
+
 Workspace administrators can create custom field definitions in the browser Settings screen. Record editors can supply values through the Custom fields (JSON) control.
 
 Activity history is available at /api/tenants/{tenant_id}/activities/. POST records a note, call, meeting or email entry with summary, occurred_at and exactly one contact, lead or opportunity UUID from the same tenant. Entries keep the authenticated actor and are read-only after creation. GET can filter using contact, lead or opportunity query parameters. The browser workspace can create and list entries.
