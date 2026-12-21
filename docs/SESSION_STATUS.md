@@ -84,6 +84,7 @@ This is an **AI-first CRM with complete manual paths**. AI should help users fin
 - Migration `tenancy.0007_passwordrecovery_securityratelimit` was applied locally after a verified backup at `.venv/backups/before-identity-20261221.dump`. The final CRM app group passed 31 tests; 9 standalone contract tests passed and 1 CI-only PostgreSQL test was skipped locally. `makemigrations --check --dry-run`, workspace JavaScript syntax and template rendering passed. The local file outbox delivered a test message, which was removed. After restart, workspace and database readiness returned HTTP 200. A signed-in browser journey remains unverified.
 - Brevo SMTP is selected for a future public deployment; a verified sender, public HTTPS URL and credentials are not available yet. See `docs/email-delivery.md`. Synchronous mail and account-enumeration timing remain production release concerns.
 - Basic credentials are now accepted only when obtaining a browser session; other routes require a session or tenant integration token. Django CSRF and frame-protection middleware are enabled. `manage.py check --deploy` still reports HTTPS-only settings (HSTS, SSL redirect and secure CSRF cookie), which must be configured with the eventual public TLS deployment.
+- Additional focused integration-token tests passed for read-only scope, tenant binding, membership loss, revocation and denial on admin routes. The API returns 401 for invalid Bearer credentials and 403 for admin routes that do not accept Bearer authentication.
 
 ## What remains to be implemented
 
